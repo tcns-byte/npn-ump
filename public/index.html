@@ -155,6 +155,8 @@
     #page-login #login-btn:disabled { opacity:.65; cursor:not-allowed; }
     #page-login #login-btn:focus-visible { outline:3px solid #8BA8CC; outline-offset:3px; }
     #page-login .spinner { border-color:#ffffff55; border-top-color:white; }
+    #page-login .pw-toggle, .pw-toggle { position:absolute; right:10px; top:50%; transform:translateY(-50%); background:none; border:0; cursor:pointer; font-size:1rem; opacity:.55; padding:6px; }
+    .pw-toggle:hover { opacity:1; }
     .login-error { display:none; margin-top:13px; background:#fff0ef; border:1px solid #efb7b1; border-radius:8px; padding:12px; font-size:.82rem; color:#a52c23; line-height:1.5; }
     .login-note { background:#E8EEF8; border:1px solid #D3DDEE; padding:14px 16px; border-radius:10px; margin-top:22px; font-size:.8rem; line-height:1.65; color:#2D4870; }
     .login-version { border-top:1px solid #DCE3EF; margin-top:28px; padding-top:16px; font-size:.72rem; color:#5A6B85; text-align:center; }
@@ -376,15 +378,23 @@
       <h2>Đăng nhập</h2>
       <p class="login-subtitle">Chào mừng đến với Sổ tay Quản lý nghỉ phép.</p>
     <div class="form-group">
-      <label class="form-label" for="login-cccd">MÃ SỐ NHÂN VIÊN</label>
+      <label class="form-label" for="login-cccd">TÊN ĐĂNG NHẬP (SỐ CCCD)</label>
       <div style="position:relative">
         <input type="text" id="login-cccd" class="form-input mono" inputmode="numeric"
-               placeholder="Nhập 12 số CCCD..." maxlength="12" autocomplete="off"
+               placeholder="Nhập 12 số CCCD..." maxlength="12" autocomplete="username"
                oninput="onCCCDInput(this)"
-               onkeydown="if(event.key==='Enter'&&this.value.length===12)doLogin()" />
+               onkeydown="if(event.key==='Enter'&&this.value.length===12)$('login-pw').focus()" />
         <span id="cccd-counter" style="position:absolute;right:13px;top:50%;transform:translateY(-50%);font-size:0.72rem;font-family:'JetBrains Mono',monospace;color:var(--muted);pointer-events:none">0/12</span>
       </div>
-      
+    </div>
+    <div class="form-group">
+      <label class="form-label" for="login-pw">MẬT KHẨU</label>
+      <div style="position:relative">
+        <input type="password" id="login-pw" class="form-input" placeholder="Nhập mật khẩu..." autocomplete="current-password"
+               oninput="updateLoginBtn()" onkeydown="if(event.key==='Enter')doLogin()" />
+        <button type="button" class="pw-toggle" onclick="togglePw('login-pw', this)" aria-label="Hiện mật khẩu">👁</button>
+      </div>
+      <div class="form-hint">Lần đầu đăng nhập: mật khẩu là <strong>số CCCD</strong>. Hệ thống sẽ yêu cầu đổi mật khẩu ngay.</div>
     </div>
     <button class="btn btn-primary" id="login-btn" style="width:100%;padding:13px;font-size:0.95rem" disabled onclick="doLogin()">🔐 Đăng nhập</button>
     <div id="login-error" class="login-error" role="alert"></div>
@@ -449,6 +459,7 @@
           <span class="quota-remain" id="quota-remain">Còn: 0 ngày</span>
         </div>
       </div>
+      <button class="btn-logout" style="margin-bottom:6px" onclick="openChangePwModal()"><span>🔑</span> Đổi mật khẩu</button>
       <button class="btn-logout" onclick="doLogout()"><span>⏻</span> Đăng xuất</button>
     </div>
   </aside>
@@ -594,7 +605,7 @@
       <div class="stat-grid" id="system-stats"></div>
       <div class="section-header"><div><div class="section-title">🛠️ Công cụ quản trị</div></div></div>
       <div class="tool-grid">
-        <div class="tool-card"><h4>🔑 Đổi mật khẩu của tôi</h4><p>Mật khẩu quản trị dùng kèm CCCD khi đăng nhập.</p>
+        <div class="tool-card"><h4>🔑 Đổi mật khẩu của tôi</h4><p>Mật khẩu dùng kèm CCCD khi đăng nhập.</p>
           <button class="btn btn-secondary btn-sm" onclick="openChangePwModal()">Đổi mật khẩu</button></div>
         <div class="tool-card"><h4>🚪 Đăng xuất tất cả phiên</h4><p>Buộc mọi người dùng khác đăng nhập lại (phiên của bạn được giữ). Dùng khi nghi lộ thông tin đăng nhập.</p>
           <button class="btn btn-danger btn-sm" onclick="adminTool('logout-all','Đăng xuất toàn bộ phiên đăng nhập khác?')">Đăng xuất tất cả</button></div>
@@ -878,17 +889,17 @@
 <div class="modal-overlay" id="modal-admin-pw">
   <div class="modal" style="max-width:420px">
     <div class="modal-header">
-      <div class="modal-title" id="admin-pw-title">🛡️ Đăng nhập Quản trị</div>
+      <div class="modal-title" id="admin-pw-title">🔑 Đổi mật khẩu lần đầu</div>
       <button class="modal-close" onclick="closeModal('modal-admin-pw')">✕</button>
     </div>
     <div class="modal-body">
       <p style="color:var(--slate);font-size:0.85rem;margin-bottom:14px">Xin chào <strong id="admin-pw-name" style="color:var(--white)"></strong>.
         <span id="admin-pw-intro"></span></p>
       <div class="form-group">
-        <label class="form-label" id="admin-pw-label">MẬT KHẨU</label>
+        <label class="form-label" id="admin-pw-label">MẬT KHẨU MỚI</label>
         <input type="password" id="admin-pw" class="form-input" autocomplete="current-password" onkeydown="if(event.key==='Enter')submitAdminPw()" />
       </div>
-      <div class="form-group" id="admin-pw2-group" style="display:none">
+      <div class="form-group" id="admin-pw2-group">
         <label class="form-label">NHẬP LẠI MẬT KHẨU</label>
         <input type="password" id="admin-pw2" class="form-input" autocomplete="new-password" onkeydown="if(event.key==='Enter')submitAdminPw()" />
         <div class="form-hint" id="admin-pw-hint"></div>
@@ -897,7 +908,7 @@
     </div>
     <div class="modal-footer">
       <button class="btn btn-secondary" onclick="closeModal('modal-admin-pw')">Hủy</button>
-      <button class="btn btn-primary" id="admin-pw-btn" onclick="submitAdminPw()">🔐 Đăng nhập</button>
+      <button class="btn btn-primary" id="admin-pw-btn" onclick="submitAdminPw()">💾 Đổi mật khẩu & đăng nhập</button>
     </div>
   </div>
 </div>
@@ -905,12 +916,12 @@
 <!-- MODAL: ĐỔI MẬT KHẨU -->
 <div class="modal-overlay" id="modal-change-pw">
   <div class="modal" style="max-width:420px">
-    <div class="modal-header"><div class="modal-title">🔑 Đổi mật khẩu Quản trị</div>
+    <div class="modal-header"><div class="modal-title">🔑 Đổi mật khẩu</div>
       <button class="modal-close" onclick="closeModal('modal-change-pw')">✕</button></div>
     <div class="modal-body">
       <div class="form-group"><label class="form-label">MẬT KHẨU HIỆN TẠI</label><input type="password" id="cpw-old" class="form-input" autocomplete="current-password" /></div>
       <div class="form-group"><label class="form-label">MẬT KHẨU MỚI</label><input type="password" id="cpw-new" class="form-input" autocomplete="new-password" />
-        <div class="form-hint">Ít nhất 8 ký tự, gồm cả chữ và số</div></div>
+        <div class="form-hint">Ít nhất 8 ký tự, gồm cả chữ và số, không chứa số CCCD</div></div>
       <div class="form-group"><label class="form-label">NHẬP LẠI MẬT KHẨU MỚI</label><input type="password" id="cpw-new2" class="form-input" autocomplete="new-password" /></div>
       <div id="cpw-error" class="form-error"></div>
     </div>
@@ -1224,25 +1235,35 @@ function onCCCDInput(input) {
   const ctr = $('cccd-counter');
   ctr.textContent = len + '/12';
   ctr.style.color = len === 12 ? 'var(--accent)' : 'var(--muted)';
-  $('login-btn').disabled = len !== 12;
-  clearTimeout(_timers.autoLogin);
-  if (len === 12) _timers.autoLogin = setTimeout(doLogin, 350);
+  updateLoginBtn();
+  if (len === 12) $('login-pw').focus();
   else hideError('login-error');
+}
+
+function updateLoginBtn() {
+  $('login-btn').disabled = $('login-cccd').value.length !== 12 || !$('login-pw').value;
+}
+
+function togglePw(id, btn) {
+  const el = $(id); const show = el.type === 'password';
+  el.type = show ? 'text' : 'password';
+  btn.style.opacity = show ? '1' : '';
 }
 
 async function doLogin() {
   const cccd = $('login-cccd').value.trim();
+  const password = $('login-pw').value;
   const btn = $('login-btn');
   if (cccd.length !== 12) return showLoginError('Vui lòng nhập đủ 12 số CCCD');
+  if (!password) return showLoginError('Vui lòng nhập mật khẩu');
   if (btn.dataset.busy) return;
   btn.dataset.busy = '1'; btn.disabled = true;
   btn.innerHTML = '<span class="spinner" style="width:16px;height:16px;border-width:2px"></span> Đang xác thực...';
   hideError('login-error');
-  const res = await apiCall('login', { cccd });
-  delete btn.dataset.busy; btn.innerHTML = '🔐 Đăng nhập'; btn.disabled = false;
-  if (!res.success) return showLoginError(res.message || 'Đăng nhập thất bại');
-  if (res.needPassword) { openAdminPwModal(res); return; }
-  if (res.needSelectDept) { state.pendingCCCD = cccd; showDeptSelector(res.name, res.departments); return; }
+  const res = await apiCall('login', { cccd, password });
+  delete btn.dataset.busy; btn.innerHTML = '🔐 Đăng nhập'; updateLoginBtn();
+  if (!res.success) { $('login-pw').value = ''; updateLoginBtn(); return showLoginError(res.message || 'Đăng nhập thất bại'); }
+  if (res.needChangePassword) { openAdminPwModal(Object.assign({ password }, res)); return; }
   completeLogin(res);
 }
 
@@ -1255,9 +1276,8 @@ function showDeptSelector(name, departments) {
 
 async function loginWithDept(department) {
   closeModal('modal-select-dept');
-  const res = await apiCall('login-with-dept', { cccd: state.pendingCCCD, department });
-  if (!res.success) return state.user ? showToast('❌ ' + res.message, 'error') : showLoginError(res.message || 'Đăng nhập thất bại');
-  if (state.token) apiCall('logout');
+  const res = await apiCall('login-with-dept', { department });
+  if (!res.success) return showToast('❌ ' + res.message, 'error');
   completeLogin(res);
 }
 
@@ -1288,6 +1308,7 @@ function doLogout() {
   $('page-login').classList.remove('hidden');
   $('app').style.display = 'none';
   $('login-cccd').value = '';
+  $('login-pw').value = '';
   $('cccd-counter').textContent = '0/12';
   $('login-btn').disabled = true;
   hideError('login-error');
@@ -2165,7 +2186,7 @@ function renderEmployees() {
   if (!emps.length) { c.innerHTML = emptyHTML('👥', q ? 'Không tìm thấy nhân viên phù hợp' : 'Chưa có nhân viên nào'); return; }
   let html = `<table><thead><tr>
     <th>CCCD</th><th>Họ tên</th><th>Đơn vị</th><th>Vai trò</th><th>Ngày vào làm</th><th>Thâm niên</th>
-    <th>Phép/năm</th><th>Đã dùng</th><th>Chờ duyệt</th><th>Còn lại</th><th>Email</th><th></th>
+    <th>Phép/năm</th><th>Đã dùng</th><th>Chờ duyệt</th><th>Còn lại</th><th>Email</th><th>Mật khẩu</th><th></th>
   </tr></thead><tbody>`;
   emps.forEach(e => {
     employeeCache[e.cccd] = e;
@@ -2184,7 +2205,9 @@ function renderEmployees() {
       <td data-label="Chờ duyệt" class="td-center td-muted">${fmtDays(e.pending_leave_days)}</td>
       <td data-label="Còn lại" class="td-center" style="color:var(--accent);font-weight:700">${fmtDays(e.remaining_leave_days)}</td>
       <td data-label="Email" class="td-muted" style="font-size:0.78rem">${esc(e.email || '—')}</td>
+      <td data-label="Mật khẩu">${e.has_password ? '<span class="status status-hr_confirmed">Đã đổi</span>' : '<span class="status status-pending" title="Vẫn dùng mật khẩu tạm là số CCCD">Chưa đổi</span>'}</td>
       <td><div class="actions">
+        ${e.has_password && e.cccd !== state.user.cccd && (isAdmin(state.user.role) || !isHR(e.role)) ? `<button class="btn btn-secondary btn-sm" title="Đặt lại mật khẩu về số CCCD" data-cccd="${esc(e.cccd)}" data-name="${esc(e.name)}" onclick="resetAdminPw(this.dataset.cccd, this.dataset.name)">↺ MK</button>` : ''}
         ${!isAdmin(state.user.role) && isAdmin(e.role) ? '' : `<button class="btn btn-secondary btn-sm" onclick="openEmployeeModal('${esc(e.cccd)}')">✏️ Sửa</button>`}
         ${isAdmin(state.user.role) && e.cccd !== state.user.cccd ? `<button class="btn btn-danger btn-sm" title="Xóa nhân viên" onclick="confirmDeleteEmployee('${esc(e.cccd)}')">🗑️</button>` : ''}
       </div></td>
@@ -2314,19 +2337,12 @@ function exportExcel() {
 let adminLoginCtx = null;
 
 function openAdminPwModal(res) {
-  adminLoginCtx = res;
-  const first = !res.hasPassword;
+  adminLoginCtx = res;   // { cccd, name, password (= mật khẩu tạm), min_length }
   $('admin-pw-name').textContent = res.name;
-  $('admin-pw-title').textContent = first ? '🛡️ Tạo mật khẩu Quản trị' : '🛡️ Đăng nhập Quản trị';
-  $('admin-pw-intro').textContent = first
-    ? 'Đây là lần đăng nhập đầu tiên với quyền Quản trị hệ thống. Vui lòng tạo mật khẩu.'
-    : 'Tài khoản Quản trị hệ thống cần nhập thêm mật khẩu.';
-  $('admin-pw-label').textContent = first ? 'MẬT KHẨU MỚI' : 'MẬT KHẨU';
-  $('admin-pw2-group').style.display = first ? 'block' : 'none';
-  $('admin-pw-hint').textContent = `Ít nhất ${res.min_length || 8} ký tự, gồm cả chữ và số`;
-  $('admin-pw').autocomplete = first ? 'new-password' : 'current-password';
+  $('admin-pw-intro').textContent = 'Đây là lần đăng nhập đầu tiên (hoặc mật khẩu vừa được đặt lại). Vui lòng tạo mật khẩu mới để tiếp tục.';
+  $('admin-pw-hint').textContent = `Ít nhất ${res.min_length || 8} ký tự, gồm cả chữ và số, không chứa số CCCD`;
+  $('admin-pw').autocomplete = 'new-password';
   $('admin-pw').value = ''; $('admin-pw2').value = '';
-  $('admin-pw-btn').textContent = first ? '💾 Tạo mật khẩu & đăng nhập' : '🔐 Đăng nhập';
   hideError('admin-pw-error');
   openModal('modal-admin-pw');
   setTimeout(() => $('admin-pw').focus(), 100);
@@ -2334,20 +2350,19 @@ function openAdminPwModal(res) {
 
 async function submitAdminPw() {
   if (!adminLoginCtx) return;
-  const first = !adminLoginCtx.hasPassword;
   const pw = $('admin-pw').value;
   hideError('admin-pw-error');
-  if (!pw) return showError('admin-pw-error', 'Vui lòng nhập mật khẩu');
-  if (first && pw !== $('admin-pw2').value) return showError('admin-pw-error', 'Hai mật khẩu không khớp');
+  if (!pw) return showError('admin-pw-error', 'Vui lòng nhập mật khẩu mới');
+  if (pw !== $('admin-pw2').value) return showError('admin-pw-error', 'Hai mật khẩu không khớp');
   const btn = $('admin-pw-btn'); const label = btn.textContent;
-  btn.disabled = true; btn.textContent = '⏳ Đang xác thực...';
-  const res = await apiCall('login-admin', first
-    ? { cccd: adminLoginCtx.cccd, new_password: pw }
-    : { cccd: adminLoginCtx.cccd, password: pw });
+  btn.disabled = true; btn.textContent = '⏳ Đang lưu...';
+  const res = await apiCall('login', { cccd: adminLoginCtx.cccd, password: adminLoginCtx.password, new_password: pw });
   btn.disabled = false; btn.textContent = label;
-  if (!res.success) { $('admin-pw').value = ''; return showError('admin-pw-error', res.message); }
+  if (!res.success) return showError('admin-pw-error', res.message);
   closeModal('modal-admin-pw');
   adminLoginCtx = null;
+  $('login-pw').value = '';
+  showToast('✅ Đã đổi mật khẩu', 'success');
   completeLogin(res);
 }
 
@@ -2599,14 +2614,14 @@ async function loadSystem() {
       <td>${a.cccd !== state.user.cccd && a.has_password
         ? `<button class="btn btn-secondary btn-sm" data-cccd="${esc(a.cccd)}" data-name="${esc(a.name)}" onclick="resetAdminPw(this.dataset.cccd, this.dataset.name)">↺ Đặt lại mật khẩu</button>` : ''}</td>
     </tr>`).join('') + '</tbody></table>' +
-    (i.admins.some(a => !a.has_password) ? `<div class="admin-warn" style="margin:12px">⚠️ Tài khoản "Chưa đặt" mật khẩu: ai biết CCCD đều có thể tự tạo mật khẩu ở lần đăng nhập đầu. Hãy yêu cầu người đó đăng nhập ngay.</div>` : '');
+    (i.admins.some(a => !a.has_password) ? `<div class="admin-warn" style="margin:12px">⚠️ Tài khoản "Chưa đặt" mật khẩu đang dùng mật khẩu tạm là số CCCD. Hãy yêu cầu người đó đăng nhập và đổi mật khẩu ngay.</div>` : '');
 }
 
 async function resetAdminPw(cccd, name) {
-  if (!confirm(`Đặt lại mật khẩu của ${name}?\nNgười này sẽ phải tạo mật khẩu mới ở lần đăng nhập tới.`)) return;
-  const res = await apiCall('admin-reset-password', { cccd });
+  if (!confirm(`Đặt lại mật khẩu của ${name}?\nMật khẩu tạm sẽ là số CCCD, người này phải đổi mật khẩu ở lần đăng nhập tới.`)) return;
+  const res = await apiCall('reset-password', { cccd });
   showToast((res.success ? '✅ ' : '❌ ') + res.message, res.success ? 'success' : 'error');
-  if (res.success) loadSystem();
+  if (res.success) state.currentPage === 'system' ? loadSystem() : loadEmployees();
 }
 
 async function adminTool(action, question) {
