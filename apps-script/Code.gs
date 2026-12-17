@@ -7,10 +7,10 @@
 // ============================================================
 
 const CONFIG = {
-  SPREADSHEET_ID: '1hRx_unC2Hx5Afg1ZoE5FUoQhbXwjSTWA6I-0ekS25dc',
+  SPREADSHEET_ID: '134CsE1IrG19ImhDjIqfjCavIXqsct2GAfUyP_TDVLoQ',
   // Địa chỉ giao diện trên Cloudflare Pages (dùng cho link trong email) — SỬA THÀNH ĐỊA CHỈ THẬT
   APP_URL: 'https://npn.truongduoc.workers.dev/',
-  VERSION: 'HRM_V350',
+  VERSION: 'HRM_V360',
 
   SHEETS: {
     EMPLOYEES:        'EMPLOYEES',
@@ -52,6 +52,7 @@ const CONFIG = {
     EMPLOYEE: 'employee', LECTURER: 'lecturer', MANAGER: 'manager',
     MANAGER_LECTURER: 'manager_lecturer', HR: 'hr', ADMIN: 'admin'
   },
+  // Mật khẩu (áp dụng cho MỌI tài khoản). Lần đầu: mật khẩu = số CCCD, bắt buộc đổi ngay.
   ADMIN_PW_MIN_LENGTH:  8,
   ADMIN_PW_MAX_FAILS:   5,                  // Sai quá 5 lần → khóa tạm
   ADMIN_PW_LOCK_SEC:    15 * 60,            // Khóa 15 phút
@@ -730,6 +731,7 @@ function doGet(e) {
       '<p><a href="' + url + '" target="_top" style="font-size:18px">' + url + '</a></p></div>')
       .setTitle('HRM · Sổ tay Quản lý nghỉ phép');
   }
+  if (['login', 'login-admin', 'change-password'].indexOf(action) !== -1) return jsonOut_(fail_('Phương thức không hợp lệ'));
   return jsonOut_(route(action, p, p.token || ''));
 }
 
@@ -764,9 +766,11 @@ function route(action, data, token) {
   data = data || {};
   try {
     switch (action) {
-      case 'login':               return login(data.cccd);
-      case 'login-with-dept':     return loginWithDept(data.cccd, data.department);
-      case 'login-admin':         return loginAdmin(data.cccd, data.password, data.new_password);
+      case 'login':
+      case 'login-admin':         return login(data.cccd, data.password, data.new_password);
+      case 'login-with-dept':     return switchDept(token, data.department);
+      case 'change-password':     return changeOwnPassword(token, data);
+      case 'reset-password':      return resetPassword(token, data);
       case 'me':                  return getMe(token);
       case 'logout':              return doLogout(token);
 
@@ -810,8 +814,7 @@ function route(action, data, token) {
       case 'logs':                 return requireAdmin_(token, function () { return getLogs(data); });
       case 'system-info':          return requireAdmin_(token, getSystemInfo);
       case 'logout-all':           return requireAdmin_(token, function (me) { return logoutAll(me, token); });
-      case 'admin-reset-password': return requireAdmin_(token, function (me) { return adminResetPassword(me, data); });
-      case 'change-password':      return requireAdmin_(token, function (me) { return changeOwnPassword(me, data); });
+      case 'admin-reset-password': return resetPassword(token, data);
       default:                    return fail_('Unknown action: "' + action + '"', { version: CONFIG.VERSION });
     }
   } catch (err) {
@@ -831,31 +834,56 @@ function requireAdmin_(token, fn) {
 // ĐĂNG NHẬP / TOKEN
 // ============================================================
 
-function login(cccd) {
+/**
+ * Đăng nhập: tên đăng nhập = số CCCD.
+ * - Chưa có mật khẩu: mật khẩu lần đầu = số CCCD → trả needChangePassword, chưa cấp phiên.
+ *   Gửi lại kèm new_password để đặt mật khẩu mới rồi mới được vào.
+ * - Đã có mật khẩu: kiểm tra mật khẩu.
+ * Sai quá ADMIN_PW_MAX_FAILS lần → khóa 15 phút.
+ */
+function login(cccd, password, newPassword) {
   var norm = normalizeCCCD(cccd);
-  if (!norm || String(cccd).replace(/\D/g, '').length !== 12) return fail_('Vui lòng nhập đủ 12 số CCCD');
+  if (!norm || String(cccd || '').replace(/\D/g, '').length !== 12) return fail_('Vui lòng nhập đủ 12 số CCCD');
+  password = String(password || '');
+  if (!password) return fail_('Vui lòng nhập mật khẩu');
+
+  var cache = CacheService.getScriptCache();
+  var failKey = 'ADMINFAIL_' + norm;
+  var fails = parseInt(cache.get(failKey) || '0', 10);
+  if (fails >= CONFIG.ADMIN_PW_MAX_FAILS) return fail_('Sai mật khẩu quá nhiều lần. Vui lòng thử lại sau 15 phút.');
+
   var emp = findEmployeeByCCCD(norm);
-  if (!emp) return fail_('CCCD không tồn tại. Liên hệ phòng Nhân sự.');
-
-  // Quản trị hệ thống: bắt buộc thêm mật khẩu
-  if (isAdmin(emp.role)) {
-    return ok_({ needPassword: true, hasPassword: !!getAdminPw_(emp.cccd), name: emp.name, cccd: emp.cccd,
-                 min_length: CONFIG.ADMIN_PW_MIN_LENGTH });
+  var stored = emp ? getAdminPw_(emp.cccd) : null;
+  var okPw = emp && (stored ? hashPw_(stored.salt, password) === stored.hash : password === emp.cccd);
+  if (!okPw) {
+    cache.put(failKey, String(fails + 1), CONFIG.ADMIN_PW_LOCK_SEC);
+    if (emp) logActivity('LOGIN_FAIL', emp.cccd, 'Sai mật khẩu lần ' + (fails + 1));
+    var left = CONFIG.ADMIN_PW_MAX_FAILS - fails - 1;
+    return fail_(left > 0 ? 'CCCD hoặc mật khẩu không đúng. Còn ' + left + ' lần thử.'
+                          : 'Sai mật khẩu quá nhiều lần. Vui lòng thử lại sau 15 phút.');
   }
 
-  if (!unitsEnabled_() && isManager(emp.role) && emp.departments.length > 1) {
-    return ok_({ needSelectDept: true, departments: emp.departments, name: emp.name, cccd: emp.cccd });
+  // Lần đầu (hoặc vừa được đặt lại): bắt buộc đổi mật khẩu trước khi vào hệ thống
+  if (!stored) {
+    if (!newPassword) {
+      return ok_({ needChangePassword: true, name: emp.name, cccd: emp.cccd, min_length: CONFIG.ADMIN_PW_MIN_LENGTH });
+    }
+    var err = validatePw_(newPassword, emp.cccd);
+    if (err) return fail_(err);
+    setAdminPw_(emp.cccd, newPassword);
+    logActivity('SET_PASSWORD', emp.cccd, 'Đổi mật khẩu lần đầu');
   }
+  cache.remove(failKey);
   return issueToken_(emp, emp.department);
 }
 
-function loginWithDept(cccd, department) {
-  if (!cccd || !department) return fail_('Thiếu thông tin');
-  var emp = findEmployeeByCCCD(cccd);
-  if (!emp) return fail_('CCCD không tồn tại');
-  if (isAdmin(emp.role)) return fail_('Tài khoản Quản trị phải đăng nhập bằng mật khẩu');
-  if (emp.departments.indexOf(department) === -1) return fail_('Đơn vị không hợp lệ');
+/** Đổi đơn vị làm việc (trưởng nhiều đơn vị, chế độ chưa có UNITS) — cần đang đăng nhập */
+function switchDept(token, department) {
+  var emp = verifyToken(token);
+  if (!emp) return authFail_();
+  if (!department || emp.departments.indexOf(department) === -1) return fail_('Đơn vị không hợp lệ');
   emp.department = department;
+  doLogout(token);
   return issueToken_(emp, department);
 }
 
@@ -874,58 +902,62 @@ function setAdminPw_(cccd, pw) {
   var salt = Utilities.getUuid();
   PropertiesService.getScriptProperties().setProperty('ADMINPW_' + cccd, JSON.stringify({ salt: salt, hash: hashPw_(salt, pw), at: new Date().toISOString() }));
 }
-function validatePw_(pw) {
+function validatePw_(pw, cccd) {
   pw = String(pw || '');
   if (pw.length < CONFIG.ADMIN_PW_MIN_LENGTH) return 'Mật khẩu phải có ít nhất ' + CONFIG.ADMIN_PW_MIN_LENGTH + ' ký tự';
   if (!/[A-Za-z]/.test(pw) || !/\d/.test(pw)) return 'Mật khẩu phải có cả chữ và số';
+  if (cccd && pw.indexOf(cccd) !== -1) return 'Mật khẩu mới không được chứa số CCCD';
   return '';
 }
 
-function loginAdmin(cccd, password, newPassword) {
-  var emp = findEmployeeByCCCD(cccd);
-  if (!emp || !isAdmin(emp.role)) return fail_('Tài khoản không phải Quản trị hệ thống');
-
-  var cache = CacheService.getScriptCache();
-  var failKey = 'ADMINFAIL_' + emp.cccd;
-  var fails = parseInt(cache.get(failKey) || '0', 10);
-  if (fails >= CONFIG.ADMIN_PW_MAX_FAILS) return fail_('Sai mật khẩu quá nhiều lần. Vui lòng thử lại sau 15 phút.');
-
-  var stored = getAdminPw_(emp.cccd);
-  if (!stored) {
-    // Lần đầu: tạo mật khẩu
-    var err = validatePw_(newPassword);
-    if (err) return fail_(err);
-    setAdminPw_(emp.cccd, newPassword);
-    logActivity('ADMIN_SET_PASSWORD', emp.cccd, 'Tạo mật khẩu lần đầu');
-  } else if (hashPw_(stored.salt, String(password || '')) !== stored.hash) {
-    cache.put(failKey, String(fails + 1), CONFIG.ADMIN_PW_LOCK_SEC);
-    logActivity('ADMIN_LOGIN_FAIL', emp.cccd, 'Sai mật khẩu lần ' + (fails + 1));
-    var left = CONFIG.ADMIN_PW_MAX_FAILS - fails - 1;
-    return fail_(left > 0 ? 'Mật khẩu không đúng. Còn ' + left + ' lần thử.' : 'Sai mật khẩu quá nhiều lần. Vui lòng thử lại sau 15 phút.');
-  }
-  cache.remove(failKey);
-  return issueToken_(emp, emp.department);
+/** Hủy mọi phiên đăng nhập của một người (trừ phiên exceptToken) */
+function revokeTokensOf_(cccd, exceptToken) {
+  try {
+    var props = PropertiesService.getScriptProperties(), all = props.getProperties();
+    Object.keys(all).forEach(function (k) {
+      if (k.indexOf('TOKEN_') !== 0 || k === 'TOKEN_' + exceptToken) return;
+      var d = parseJSON_(all[k], null);
+      if (d && d.cccd === cccd) props.deleteProperty(k);
+    });
+  } catch (_) {}
 }
 
-function changeOwnPassword(me, data) {
+/** Mọi người dùng đổi mật khẩu của mình */
+function changeOwnPassword(token, data) {
+  var me = verifyToken(token);
+  if (!me) return authFail_();
   var stored = getAdminPw_(me.cccd);
-  if (stored && hashPw_(stored.salt, String(data.old_password || '')) !== stored.hash) return fail_('Mật khẩu hiện tại không đúng');
-  var err = validatePw_(data.new_password);
+  var old = String(data.old_password || '');
+  var okOld = stored ? hashPw_(stored.salt, old) === stored.hash : old === me.cccd;
+  if (!okOld) return fail_('Mật khẩu hiện tại không đúng');
+  var err = validatePw_(data.new_password, me.cccd);
   if (err) return fail_(err);
   setAdminPw_(me.cccd, data.new_password);
-  logActivity('ADMIN_CHANGE_PASSWORD', me.cccd, '');
+  revokeTokensOf_(me.cccd, token);   // đăng xuất các thiết bị khác
+  logActivity('CHANGE_PASSWORD', me.cccd, '');
   return ok_({ message: 'Đã đổi mật khẩu' });
 }
 
-/** Xóa mật khẩu của một admin khác → lần đăng nhập sau họ sẽ tạo mật khẩu mới */
-function adminResetPassword(me, data) {
+/**
+ * Đặt lại mật khẩu về số CCCD (người đó phải đổi lại ở lần đăng nhập tới).
+ * Quản trị: mọi tài khoản. Nhân sự: nhân viên thuộc đơn vị mình (không phải Quản trị/Nhân sự khác).
+ */
+function resetPassword(token, data) {
+  var me = verifyToken(token);
+  if (!me) return authFail_();
+  if (!isHR(me.role)) return fail_('Chỉ Nhân sự hoặc Quản trị mới có quyền đặt lại mật khẩu');
   var target = findEmployeeByCCCD(data.cccd);
-  if (!target || !isAdmin(target.role)) return fail_('Không tìm thấy tài khoản Quản trị');
+  if (!target) return fail_('Không tìm thấy nhân viên');
   if (target.cccd === me.cccd) return fail_('Dùng chức năng "Đổi mật khẩu" cho tài khoản của bạn');
+  if (!isAdmin(me.role)) {
+    if (isHR(target.role)) return fail_('Chỉ Quản trị mới đặt lại được mật khẩu của Nhân sự/Quản trị');
+    if (!hrCoversEmp_(me, target)) return fail_('Nhân viên không thuộc đơn vị bạn phụ trách');
+  }
   PropertiesService.getScriptProperties().deleteProperty('ADMINPW_' + target.cccd);
   CacheService.getScriptCache().remove('ADMINFAIL_' + target.cccd);
-  logActivity('ADMIN_RESET_PASSWORD', me.cccd, target.cccd);
-  return ok_({ message: 'Đã đặt lại mật khẩu cho ' + target.name + '. Người này sẽ tạo mật khẩu mới ở lần đăng nhập tới.' });
+  revokeTokensOf_(target.cccd, '');
+  logActivity('RESET_PASSWORD', me.cccd, target.cccd);
+  return ok_({ message: 'Đã đặt lại mật khẩu cho ' + target.name + '. Mật khẩu tạm là số CCCD, người này phải đổi ở lần đăng nhập tới.' });
 }
 
 function issueToken_(emp, department) {
@@ -1623,8 +1655,10 @@ function getEmployees(token) {
   var usage = leaveUsageMap_(ly);
   var em = loadEmployeeMap_();
   var units = unitsEnabled_();
+  var pwProps = PropertiesService.getScriptProperties().getProperties();
   var list = em.order.filter(function (c) { return hrCoversEmp_(emp, em.map[c]); }).map(function (c) {
     var e = withLeave_(em.map[c], usage, ly);
+    e.has_password = !!pwProps['ADMINPW_' + c];
     if (units) {
       e.units = assignmentsOf_(c);
       e.headed_units = headedUnits_(c);
